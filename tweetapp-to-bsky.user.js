@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         tweetapp-to-bsky
 // @namespace    https://github.com/imgddotnet/tweetapp-to-bsky
-// @version      0.1.0
+// @version      0.1.1
 // @description  Crosspost from app.tweet.app to Bluesky (Text, up to 10 Images via gallery embed, Video, OGP Link Cards)
 // @author       imgddotnet
 // @license      MIT
@@ -45,7 +45,7 @@
     };
 
     const CONFIG = {
-        VERSION: '0.1.0',
+        VERSION: '0.1.1',
         TIMEOUT: { DEFAULT: 60000, PARSER: 15000, VIDEO_FETCH: 120000, VIDEO_UPLOAD: 180000 },
         IMAGE: {
             MAX_COUNT: 10,
@@ -424,7 +424,9 @@
                 const r = img.getBoundingClientRect();
                 return !(r.width > 0 && r.width < 40 && r.height > 0 && r.height < 40);
             });
-            if (images.length || videos.length) return { images, videos };
+            // 同一srcの重複を除去(表示用の重複要素で枚数が水増しされるのを防ぐ)
+            const uniqImages = [...new Map(images.map(img => [img.src, img])).values()];
+            if (uniqImages.length || videos.length) return { images: uniqImages, videos };
 
             const fImgs = [], fVids = [];
             for (const inp of root.querySelectorAll('input[type="file"]')) {
@@ -554,6 +556,7 @@
         const text = Dom.getText(input).trim();
         const { images, videos } = Dom.getAttachments(root);
         if (!text && !images.length && !videos.length) return;
+        const truncated = !videos.length && images.length > CONFIG.IMAGE.MAX_COUNT;
 
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -592,7 +595,9 @@
 
             setStatus('Posting Bsky...');
             await Bsky.createPost(record);
-            UI.notify('Crossposted to Bluesky!');
+            UI.notify(truncated
+                ? `Crossposted to Bluesky! (first ${CONFIG.IMAGE.MAX_COUNT} of ${images.length} images)`
+                : 'Crossposted to Bluesky!');
             ok = true;
         } catch (err) {
             UI.notify(err.message || 'Bluesky crosspost failed', true);
